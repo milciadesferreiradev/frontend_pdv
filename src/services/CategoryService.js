@@ -1,10 +1,11 @@
 import axiosInstance from './axiosConfig';
 
 class CategoryService {
-  // Método para obtener la lista de todas las categorías
-  async getAllCategories() {
+  // Método para obtener la lista de todas las categorías con paginación
+  async getAllCategories({ page = 0, size = 10 } = {}) {
     try {
       const response = await axiosInstance.get('/categories', {
+        params: { page, size }, // Parámetros de paginación
         headers: {
           'Content-Type': 'application/json'
         }
