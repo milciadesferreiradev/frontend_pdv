@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef  } from "react";
 import { Button } from "../ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Label } from "../ui/label";
@@ -15,9 +15,10 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
   const [searchResults, setSearchResults] = useState([]);
   const [selectedSupplier, setSelectedSupplier] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedProducts, setSelectedProducts] = useState([]);
+  const [selectedProducts, setSelectedProducts] = useState(selectedPurchase.items || []);
   const [total, setTotal] = useState(0);
   const [isNewPurchase, setIsNewPurchase] = useState(Object.keys(selectedPurchase).length === 0);
+  const inputRef = useRef(null);
 
   useEffect(() => {
     const fetchSuppliers = async () => {
@@ -53,28 +54,43 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
     setSelectedProducts((prevSelectedProducts) => {
       // Verifica si el producto ya está en la lista
       const existingProduct = prevSelectedProducts.find(
-        (p) => p.id === product.id
+        (p) => p.product.id === product.id
       );
   
       if (existingProduct) {
         // Si ya está en la lista, incrementa la cantidad
         return prevSelectedProducts.map((p) =>
-          p.id === product.id
-            ? { ...p, quantity: p.quantity + 1, subtotal: (p.quantity + 1) * p.price }
+          p.product.id === product.id
+            ? { 
+                ...p, 
+                quantity: Number(p.quantity) + 1, 
+                price: p.price,
+                subtotal: (Number(p.quantity) + 1) * p.price || 0
+              }
             : p
         );
       } else {
         // Si no está en la lista, agrega un nuevo producto con cantidad 1
         return [
           ...prevSelectedProducts,
-          { ...product, quantity: 1, price: 0, subtotal: 0 }
+          { 
+            product: {id: product.id, name: product.name}, 
+            quantity: 1, 
+            price: 0,
+            subtotal: 0
+          }
         ];
       }
     });
+    
     setSearchQuery("");
     setSearchResults([]);
     updateTotal();
+    if (inputRef.current) {
+      inputRef.current.focus();
+    }
   };
+  
 
   const handleProductChange = (event, index, field) => {
     const newProducts = [...selectedProducts];
@@ -126,25 +142,59 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
   const handleSubmit = (event) => {
     event.preventDefault();
     const formData = new FormData(event.target);
+
+    const errors = {};
+    if (!formData.get("date")) {
+      errors.date = "Fecha es requerido";
+    }
+    if (!selectedSupplier) {
+      errors.supplier = "Proveedor es requerido";
+    }
+    if (!formData.get("invoice")) {
+      errors.invoice = "Factura es requerido";
+    }
+    if (total <= 0) {
+      errors.total = "El total es requerido";
+    }
+    if (selectedProducts.length === 0) {
+      errors.products = "Debe agregar al menos un producto";
+    }else {
+      selectedProducts.forEach((product) => {
+        if (!product.quantity || product.quantity <= 0) {
+          errors.quantity = "La cantidad es requerida";
+        }
+        if (!product.price || product.price <= 0) {
+          errors.price = "El precio es requerido";
+        }
+      });
+    }
+    if (Object.keys(errors).length > 0) {
+      alert(`Faltan campos obligatorios: ${Object.values(errors).join(", ")}`);
+      return;
+    }
+
     const purchase = {
       date: formData.get("date"),
       supplier: selectedSupplier,
-      invoice: formData.get("invoice"),
+      invoiceNumber: formData.get("invoice"),
       products: selectedProducts.map((p) => ({
         ...p,
         quantity: Number(p.quantity),
         price: Number(p.price),
         subtotal: p.quantity * p.price,
       })),
+      total: total,
     };
+
     
     if (isNewPurchase) {
+      console.log("New purchase:", purchase);
+      
       handlePurchaseCreate(purchase);
     } else {
       handlePurchaseUpdate(purchase);
     }
-    
-    setPurchase(null);
+  
   };
 
   return (
@@ -176,15 +226,18 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
                   id="date"
                   name="date"
                   type="date"
-                  defaultValue={ selectedPurchase?.date || new Date().toISOString().split("T")[0]}
+                  value={ selectedPurchase?.date || new Date().toISOString().split("T")[0]}
                 />
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="supplier">Proveedor</Label>
                 <Select
                   id="supplier"
-                  options={suppliers.map((s) => ({ value: s.id, label: s.name }))}
+                  getOptionLabel={(option) => option.name} 
+                  getOptionValue={(option) => option.id} 
+                  options={suppliers.map((s) => ({ id: s.id, name: s.name }))}
                   onChange={(selectedOption) => setSelectedSupplier(selectedOption)}
+                  value={suppliers.find(option => option.id === selectedPurchase?.supplier?.id)}
                  
                 />
               </div>
@@ -195,7 +248,7 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
                   name="invoice"
                   type="text"
                   placeholder=""
-                  defaultValue={ selectedPurchase?.invoice || ''}
+                  value={ selectedPurchase?.invoiceNumber || ''}
                 />
               </div>
             </div>
@@ -218,6 +271,7 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
                     className="w-full rounded-lg bg-background pl-8"
                     value={searchQuery}
                     onChange={handleSearchChange}
+                    ref={inputRef}
                   />
                   <SearchIcon className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                   {searchResults.length > 0 && (
@@ -254,17 +308,17 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
                     </tr>
                   </thead>
                   <tbody>
-                    {selectedProducts.map((product, index) => (
-                      <tr key={product.id} className="border-b">
+                    {selectedProducts.map((item, index) => (
+              
+                      <tr key={item.id} className="border-b">
                         <td className="py-2">
                           <div className="flex items-center gap-3">
                             <div className="w-10 h-10 rounded-full bg-gray-100">
-                              {/* <NoImageIcon className="w-10 h-10" /> */}
                             </div>
                             <div>
-                              <h4 className="font-medium">{product.name}</h4>
+                              <h4 className="font-medium">{item.product.name}</h4>
                               <p className="text-sm text-muted-foreground">
-                                {product.description}
+                                {item.product.description}
                               </p>
                             </div>
                           </div>
@@ -272,7 +326,7 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
                         <td className="text-right py-2">
                           <Input
                             type="number"
-                            value={product.quantity}
+                            value={item.quantity}
                             onInput={(e) => handleProductChange(e, index, "quantity")}
                             className="w-52"
                           />
@@ -280,13 +334,15 @@ const PurchaseProductsForm = ({ selectedPurchase, handlePurchaseUpdate, handlePu
                         <td className="text-right py-2">
                           <Input
                             type="number"
+                            value={item.price}
+                            step="0.01"
                             onInput={(e) => handleProductChange(e, index, "price")}
                             className="w-52"
                           />
                         </td>
 
                         <td className="text-right py-2">
-                          {product.subtotal.toFixed(2)}
+                          {item.subtotal.toFixed(2)}
                         </td>
                         <td className="text-right py-2">
                           <Button

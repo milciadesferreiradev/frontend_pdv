@@ -2,45 +2,50 @@ import { useEffect, useState, useContext } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { TableData } from '../ui/table';
-import PurchaseService from '../../services/PurchaseService'; // Asegúrate de crear este servicio
-import Form from './form'; // Asegúrate de tener un formulario para las compras
+import PurchaseService from '../../services/PurchaseService';
+import Form from './form'; 
 import { AuthContext } from '../../services/Auth/AuthContext';
-import { DeleteIcon, EditIcon } from '../ui/icons';
+import { DeleteIcon, EditIcon, MenuIcon, PlusIcon, SearchIcon } from '../ui/icons';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
+import { Input } from '../ui/input'; // Input para búsqueda
 
-const PurchaseProducts  = () => {
+const PurchaseProducts = () => {
     const [purchases, setPurchases] = useState([]);
+    const [filteredPurchases, setFilteredPurchases] = useState([]); // Para la lista filtrada
     const [selectedPurchase, setSelectedPurchase] = useState(null);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [purchaseToDelete, setPurchaseToDelete] = useState(null);
-    const [currentPage, setCurrentPage] = useState(0); // Estado para la página actual
-    const [pageSize] = useState(10); // Tamaño de página
-    const [totalElements, setTotalElements] = useState(0); // Estado para el total de elementos
+    const [currentPage, setCurrentPage] = useState(0);
+    const [pageSize] = useState(10);
+    const [totalElements, setTotalElements] = useState(0);
+    const [searchQuery, setSearchQuery] = useState(''); // Estado para la búsqueda
     const { user } = useContext(AuthContext);
 
     const fetchPurchases = async (page) => {
         try {
             const response = await PurchaseService.getAllPurchases({ page, size: pageSize });
-            setPurchases(response.content); // Asumiendo que la respuesta tiene un campo 'content' con las compras
-            setTotalElements(response.totalElements); // Asumiendo que la respuesta tiene un campo 'totalElements'
+            setPurchases(response.content);
+            setFilteredPurchases(response.content); // Inicialmente mostrar todas
+            setTotalElements(response.totalElements);
         } catch (error) {
             console.error('Error fetching purchases:', error);
         }
     };
 
     useEffect(() => {
-        fetchPurchases(currentPage); // Llamada a la función de carga de compras
+        fetchPurchases(currentPage);
     }, [currentPage]);
 
     const handlePageChange = (newPage) => {
-        setCurrentPage(newPage); // Actualizar la página actual
+        setCurrentPage(newPage);
     };
 
     const handlePurchaseCreate = async (newPurchase) => {
         try {
             const createdPurchase = await PurchaseService.save(newPurchase);
-            setPurchases([...purchases, createdPurchase]);
-            setSelectedPurchase(null);
+            setPurchases((prevPurchases) => [...prevPurchases, createdPurchase]);
+            setFilteredPurchases((prevPurchases) => [...prevPurchases, createdPurchase]); // Actualizar lista filtrada
+            setSelectedPurchase(null); // Limpiar selección después de crear
         } catch (error) {
             console.error('Error creating purchase:', error);
         }
@@ -49,11 +54,12 @@ const PurchaseProducts  = () => {
     const handlePurchaseUpdate = async (updatedPurchase) => {
         try {
             const purchase = await PurchaseService.update(updatedPurchase.id, updatedPurchase);
-            const updatedPurchases = purchases.map((p) => 
+            const updatedPurchases = purchases.map((p) =>
                 p.id === updatedPurchase.id ? purchase : p
             );
             setPurchases(updatedPurchases);
-            setSelectedPurchase(null);
+            setFilteredPurchases(updatedPurchases); // Actualizar lista filtrada
+            setSelectedPurchase(null); // Limpiar selección después de actualizar
         } catch (error) {
             console.error('Error updating purchase:', error);
         }
@@ -64,6 +70,7 @@ const PurchaseProducts  = () => {
             await PurchaseService.delete(purchaseId);
             const updatedPurchases = purchases.filter((p) => p.id !== purchaseId);
             setPurchases(updatedPurchases);
+            setFilteredPurchases(updatedPurchases); // Actualizar lista filtrada
             setSelectedPurchase(null);
         } catch (error) {
             console.error('Error deleting purchase:', error);
@@ -74,7 +81,7 @@ const PurchaseProducts  = () => {
         setPurchaseToDelete(purchase);
         setIsModalOpen(true);
     };
-    
+
     const confirmDeletePurchase = () => {
         if (purchaseToDelete) {
             handlePurchaseDelete(purchaseToDelete.id);
@@ -103,11 +110,25 @@ const PurchaseProducts  = () => {
 
     const columns = [
         { name: "id", label: "ID" },
-        { name: "date", label: "Fecha" },
-        { name: "invoice", label: "Número de Factura" },
+        { name: "date", label: "Fecha", callback: (date) => {return new Date(`${date} `).toLocaleDateString('es-ES', { timeZone: 'America/Asuncion' })}},
+        { name: "invoiceNumber", label: "Número de Factura" },
         { name: "supplier.name", label: "Proveedor" },
-        { name: "total", label: "Total" },
+        { name: "total", label: "Total" , callback: (total) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'PYG' }).format(total) },
     ];
+
+    // Función para manejar la búsqueda
+    const handleSearch = (event) => {
+        const searchQuery = event.target.value;
+        setSearchQuery(searchQuery);
+
+        // Filtrar compras por el nombre del proveedor o el número de factura
+        const filtered = purchases.filter((purchase) => 
+            purchase.supplier.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            purchase.invoiceNumber?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+            purchase.date?.toLowerCase().includes(searchQuery.toLowerCase()) 
+        );
+        setFilteredPurchases(filtered);
+    };
 
     return (
         <main className="flex flex-1 flex-col gap-4 p-4 md:gap-8 md:p-6">
@@ -121,17 +142,33 @@ const PurchaseProducts  = () => {
             ) : (
                 <div className="grid gap-4 md:gap-8">
                     <div className="flex justify-between items-center">
-                        <h1 className="text-2xl font-bold">Compras</h1>
-                        {user?.authorities.includes('ProductPurchase.create') && (
-                            <Button variant="primary" onClick={() => setSelectedPurchase({})}>
-                                Crear
-                            </Button>
-                        )}
+                        <div className="relative w-80">
+                            <SearchIcon className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+                            <Input
+                                type="search"
+                                placeholder="Búsqueda"
+                                value={searchQuery}
+                                onChange={handleSearch} // Escuchar cambios en el input
+                                className="w-full bg-background shadow-none appearance-none pl-8 md:w-2/3 lg:w-3/3"
+                            />
+                        </div>
+                        <div className="flex gap-2">
+                            {user?.authorities.includes('ProductPurchase.read') && (
+                                <Button key={1} variant="primary"  >
+                                    <MenuIcon className="h-4 w-4 mr-1" />Reporte
+                                </Button>
+                            )}
+                            {user?.authorities.includes('ProductPurchase.create') && (
+                                <Button variant="primary" onClick={() => setSelectedPurchase({})}>
+                                    <PlusIcon className="h-4 w-4 mr-1" /> Crear compra
+                                </Button>
+                            )}
+                        </div>
                     </div>
                     <Card>
                         <CardContent>
                             <TableData 
-                                data={purchases} 
+                                data={filteredPurchases} // Mostrar solo compras filtradas
                                 columns={columns} 
                                 actions={getActions()} 
                                 totalElements={totalElements}
@@ -151,8 +188,6 @@ const PurchaseProducts  = () => {
             />
         </main>
     );
-}
+};
 
 export default PurchaseProducts;
-
-
