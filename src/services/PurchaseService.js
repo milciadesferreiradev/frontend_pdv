@@ -57,6 +57,30 @@ class PurchaseService {
       throw error;
     }
   }
+  async getReport(desde, hasta) {
+    try {
+      const response = await axiosInstance.get('/purchases/report', {
+        responseType: 'blob', // Para obtener el archivo como Blob
+        params: { desde, hasta },
+        headers: {
+          'Content-Type': 'application/json'
+        }
+      });
+  
+      // Verificar si la respuesta es un Blob
+      if (response.data instanceof Blob) {
+        console.log('El PDF se recibió correctamente como Blob');
+      } else {
+        console.error('La respuesta no es un Blob:', response.data);
+      }
+  
+      return response.data; // Retorna el Blob del PDF
+    } catch (error) {
+      console.error('Error fetching PDF report:', error);
+      throw error;
+    }
+  }
+  
 }
 
 export default new PurchaseService();
